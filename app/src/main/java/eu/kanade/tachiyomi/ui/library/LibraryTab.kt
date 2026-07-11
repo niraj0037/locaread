@@ -1,6 +1,10 @@
 package eu.kanade.tachiyomi.ui.library
 
+import android.content.Intent
+import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.graphics.res.animatedVectorResource
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
@@ -28,6 +32,7 @@ import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabOptions
+import com.hippo.unifile.UniFile
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.library.LibrarySettingsDialog
@@ -48,6 +53,7 @@ import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import eu.kanade.tachiyomi.util.system.toast
 import exh.favorites.FavoritesSyncStatus
 import exh.recs.RecommendsScreen
@@ -65,6 +71,7 @@ import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryGroup
 import tachiyomi.domain.library.model.LibraryManga
+import tachiyomi.domain.local.interactor.ImportLocalFolder
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
@@ -75,6 +82,9 @@ import tachiyomi.presentation.core.screens.EmptyScreenAction
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.source.local.isLocal
 
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
 data object LibraryTab : Tab {
 
     override val options: TabOptions
@@ -84,7 +94,7 @@ data object LibraryTab : Tab {
             val image = AnimatedImageVector.animatedVectorResource(R.drawable.anim_library_enter)
             return TabOptions(
                 index = 0u,
-                title = stringResource(MR.strings.label_library),
+                title = "locaread",
                 icon = rememberAnimatedVectorPainter(image, isSelected),
             )
         }
@@ -105,6 +115,31 @@ data object LibraryTab : Tab {
         val state by screenModel.state.collectAsState()
 
         val snackbarHostState = remember { SnackbarHostState() }
+
+        val pickFolderLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocumentTree(),
+        ) { uri ->
+            Log.i("LOCAREAD", "Folder picker result: $uri")
+            if (uri != null) {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                context.contentResolver.takePersistableUriPermission(uri, flags)
+                Log.i("LOCAREAD", "Took persistable permission for: $uri")
+                UniFile.fromUri(context, uri)?.let {
+                    Log.i("LOCAREAD", "Starting ImportLocalFolder for: $uri")
+                    scope.launch {
+                        try {
+                            Injekt.get<ImportLocalFolder>().await(uri.toString())
+                            Log.i("LOCAREAD", "ImportLocalFolder complete for: $uri")
+                            screenModel.refresh()
+                            snackbarHostState.showSnackbar("Import complete")
+                        } catch (e: Exception) {
+                            Log.e("LOCAREAD", "ImportLocalFolder failed", e)
+                        }
+                    }
+                } ?: Log.e("LOCAREAD", "Failed to get UniFile from URI: $uri")
+            }
+        }
 
         val onClickRefresh: (Category?) -> Boolean = { category ->
             // SY -->
@@ -134,7 +169,7 @@ data object LibraryTab : Tab {
         Scaffold(
             topBar = { scrollBehavior ->
                 val title = state.getToolbarTitle(
-                    defaultTitle = stringResource(MR.strings.label_library),
+                    defaultTitle = stringResource(MR.strings.app_name),
                     defaultCategoryTitle = stringResource(MR.strings.label_default),
                     page = state.coercedActiveCategoryIndex,
                 )
@@ -150,15 +185,16 @@ data object LibraryTab : Tab {
                     onClickGlobalUpdate = { onClickRefresh(null) },
                     onClickOpenRandomManga = {
                         scope.launch {
-                            val randomItem = screenModel.getRandomLibraryItemForCurrentCategory()
-                            if (randomItem != null) {
-                                navigator.push(MangaScreen(randomItem.libraryManga.manga.id))
-                            } else {
-                                snackbarHostState.showSnackbar(
-                                    context.stringResource(MR.strings.information_no_entries_found),
-                                )
+                            screenModel.getRandomLibraryItemForCurrentCategory()?.let {
+                                navigator.push(MangaScreen(it.libraryManga.manga.id))
                             }
                         }
+                    },
+                    onClickImportFolder = {
+                        pickFolderLauncher.launch(null)
+                    },
+                    onClickSettings = {
+                        navigator.push(SettingsScreen())
                     },
                     onClickSyncNow = {
                         if (!SyncDataJob.isRunning(context)) {

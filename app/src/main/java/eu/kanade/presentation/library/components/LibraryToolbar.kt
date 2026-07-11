@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
+import androidx.compose.material.icons.outlined.LibraryAdd
 import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,6 +39,8 @@ fun LibraryToolbar(
     onClickRefresh: () -> Unit,
     onClickGlobalUpdate: () -> Unit,
     onClickOpenRandomManga: () -> Unit,
+    onClickImportFolder: () -> Unit,
+    onClickSettings: () -> Unit,
     onClickSyncNow: () -> Unit,
     // SY -->
     onClickSyncExh: (() -> Unit)?,
@@ -61,6 +65,8 @@ fun LibraryToolbar(
         onClickRefresh = onClickRefresh,
         onClickGlobalUpdate = onClickGlobalUpdate,
         onClickOpenRandomManga = onClickOpenRandomManga,
+        onClickImportFolder = onClickImportFolder,
+        onClickSettings = onClickSettings,
         onClickSyncNow = onClickSyncNow,
         // SY -->
         onClickSyncExh = onClickSyncExh,
@@ -80,6 +86,8 @@ private fun LibraryRegularToolbar(
     onClickRefresh: () -> Unit,
     onClickGlobalUpdate: () -> Unit,
     onClickOpenRandomManga: () -> Unit,
+    onClickImportFolder: () -> Unit,
+    onClickSettings: () -> Unit,
     onClickSyncNow: () -> Unit,
     // SY -->
     onClickSyncExh: (() -> Unit)?,
@@ -113,10 +121,20 @@ private fun LibraryRegularToolbar(
             AppBarActions(
                 listOf(
                     AppBar.Action(
+                        title = stringResource(MR.strings.locread_import_folder),
+                        icon = Icons.Outlined.LibraryAdd,
+                        onClick = onClickImportFolder,
+                    ),
+                    AppBar.Action(
                         title = stringResource(MR.strings.action_filter),
                         icon = Icons.Outlined.FilterList,
                         iconTint = filterTint,
                         onClick = onClickFilter,
+                    ),
+                    AppBar.Action(
+                        title = stringResource(MR.strings.label_settings),
+                        icon = Icons.Outlined.Settings,
+                        onClick = onClickSettings,
                     ),
                     AppBar.OverflowAction(
                         title = stringResource(MR.strings.action_update_library),

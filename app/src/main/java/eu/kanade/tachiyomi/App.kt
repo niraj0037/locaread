@@ -46,6 +46,8 @@ import eu.kanade.tachiyomi.data.coil.MangaCoverKeyer
 import eu.kanade.tachiyomi.data.coil.MangaKeyer
 import eu.kanade.tachiyomi.data.coil.PagePreviewFetcher
 import eu.kanade.tachiyomi.data.coil.PagePreviewKeyer
+import eu.kanade.tachiyomi.data.coil.ReaderPageFetcher
+import eu.kanade.tachiyomi.data.coil.ReaderPageKeyer
 import eu.kanade.tachiyomi.data.coil.TachiyomiImageDecoder
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
@@ -243,12 +245,14 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 add(MangaCoverFetcher.MangaFactory(callFactoryLazy))
                 // SY -->
                 add(PagePreviewFetcher.Factory(callFactoryLazy))
+                add(ReaderPageFetcher.Factory())
                 // SY <--
                 // Keyer
                 add(MangaCoverKeyer())
                 add(MangaKeyer())
                 // SY -->
                 add(PagePreviewKeyer())
+                add(ReaderPageKeyer())
                 // SY <--
             }
 

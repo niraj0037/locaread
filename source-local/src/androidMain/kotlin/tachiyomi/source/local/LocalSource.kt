@@ -1,6 +1,7 @@
 package tachiyomi.source.local
 
 import android.content.Context
+import android.util.Log
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.UnmeteredSource
@@ -54,7 +55,9 @@ actual class LocalSource(
     private val fileSystem: LocalSourceFileSystem,
     private val coverManager: LocalCoverManager,
     // SY -->
-    private val allowHiddenFiles: () -> Boolean,
+    private val allowHiddenFiles: (() -> Boolean)? = null,
+    override val name: String = context.stringResource(MR.strings.local_source),
+    override val id: Long = ID,
     // SY <--
 ) : Source, UnmeteredSource {
 
@@ -66,10 +69,6 @@ actual class LocalSource(
 
     @Suppress("PrivatePropertyName")
     private val LatestFilters = FilterList(OrderBy.Latest(context))
-
-    override val name: String = context.stringResource(MR.strings.local_source)
-
-    override val id: Long = ID
 
     override val lang: String = "other"
 
@@ -89,13 +88,13 @@ actual class LocalSource(
             0L
         }
         // SY -->
-        val allowLocalSourceHiddenFolders = allowHiddenFiles()
+        val allowLocalSourceHiddenFolders = allowHiddenFiles?.invoke() ?: false
         // SY <--
 
         var mangaDirs = fileSystem.getFilesInBaseDirectory()
             // Filter out files that are hidden and is not a folder
             .filter {
-                it.isDirectory &&
+                (it.isDirectory || Archive.isSupported(it) || it.extension.equals("epub", true)) &&
                     /* SY --> */ (
                         !it.name.orEmpty().startsWith('.') ||
                             allowLocalSourceHiddenFolders
@@ -210,9 +209,28 @@ actual class LocalSource(
             manga.thumbnail_url = it.uri.toString()
         }
 
+        // Force update cover if still null
+        if (manga.thumbnail_url.isNullOrBlank()) {
+             getChapterList(manga)
+        }
+
         // Augment manga details based on metadata files
         try {
-            val mangaDir = fileSystem.getMangaDirectory(manga.url) ?: error("${manga.url} is not a valid directory")
+            val mangaDir = fileSystem.getMangaDirectory(manga.url)
+            if (mangaDir == null) {
+                // SY -->
+                // If it's not a directory, it might be an archive file treated as manga
+                // Try to update cover from the file itself if not set
+                if (manga.thumbnail_url.isNullOrBlank()) {
+                    val mangaFile = findFile(manga.url)
+                    if (mangaFile != null && mangaFile.isFile) {
+                        val chapter = SChapter.create().apply { url = manga.url }
+                        updateCover(chapter, manga)
+                    }
+                }
+                // SY <--
+                return@withIOContext manga
+            }
             val mangaDirFiles = mangaDir.listFiles().orEmpty()
 
             val comicInfoFile = mangaDirFiles
@@ -363,44 +381,67 @@ actual class LocalSource(
 
     // Chapters
     private suspend fun getChapterList(manga: SManga): List<SChapter> = withIOContext {
-        val chapters = fileSystem.getFilesInMangaDirectory(manga.url)
-            // Only keep supported formats
-            .filterNot { it.name.orEmpty().startsWith('.') }
-            .filter { it.isDirectory || Archive.isSupported(it) || it.extension.equals("epub", true) }
-            .map { chapterFile ->
-                SChapter.create().apply {
-                    url = "${manga.url}/${chapterFile.name}"
-                    name = if (chapterFile.isDirectory) {
-                        chapterFile.name
-                    } else {
-                        chapterFile.nameWithoutExtension
-                    }.orEmpty()
-                    date_upload = chapterFile.lastModified()
-                    chapter_number = ChapterRecognition
-                        .parseChapterNumber(manga.title, this.name, this.chapter_number.toDouble())
-                        .toFloat()
+        Log.i("LOCAREAD", "getChapterList called for ${manga.title} (thumbnail: ${manga.thumbnail_url})")
+        val mangaFile = findFile(manga.url)
+        if (mangaFile == null) {
+            Log.e("LOCAREAD", "Manga file not found: ${manga.url}")
+            throw Exception(context.stringResource(MR.strings.chapter_not_found))
+        }
 
-                    val format = Format.valueOf(chapterFile)
-                    if (format is Format.Epub) {
-                        EpubFile(format.file.archiveReader(context)).use { epub ->
-                            epub.fillMetadata(manga, this)
-                        }
-                    } else {
-                        getComicInfoForChapter(chapterFile) { stream, encrypted ->
-                            setChapterDetailsFromComicInfoFile(stream, this)
+        val chapters = if (mangaFile.isFile) {
+            listOf(
+                SChapter.create().apply {
+                    url = manga.url
+                    name = mangaFile.nameWithoutExtension.orEmpty()
+                    date_upload = mangaFile.lastModified()
+                    chapter_number = 1f
+                }
+            )
+        } else {
+            fileSystem.getFilesInMangaDirectory(manga.url)
+                // Only keep supported formats
+                .filterNot { it.name.orEmpty().startsWith('.') }
+                .filter { it.isDirectory || Archive.isSupported(it) || it.extension.equals("epub", true) }
+                .map { chapterFile ->
+                    SChapter.create().apply {
+                        url = "${manga.url}/${chapterFile.name}"
+                        name = if (chapterFile.isDirectory) {
+                            chapterFile.name
+                        } else {
+                            chapterFile.nameWithoutExtension
+                        }.orEmpty()
+                        date_upload = chapterFile.lastModified()
+                        chapter_number = ChapterRecognition
+                            .parseChapterNumber(manga.title, this.name, this.chapter_number.toDouble())
+                            .toFloat()
+
+                        val format = Format.valueOf(chapterFile)
+                        if (format is Format.Epub) {
+                            format.file.archiveReader(context).use { reader ->
+                                EpubFile(reader).use { epub ->
+                                    epub.fillMetadata(manga, this)
+                                }
+                            }
+                        } else {
+                            getComicInfoForChapter(chapterFile) { stream, encrypted ->
+                                setChapterDetailsFromComicInfoFile(stream, this)
+                            }
                         }
                     }
                 }
-            }
-            .sortedWith { c1, c2 ->
-                c2.name.compareToCaseInsensitiveNaturalOrder(c1.name)
-            }
+                .sortedWith { c1, c2 ->
+                    c2.name.compareToCaseInsensitiveNaturalOrder(c1.name)
+                }
+        }
 
         // Copy the cover from the first chapter found if not available
         if (manga.thumbnail_url.isNullOrBlank()) {
+            Log.i("LOCAREAD", "Thumbnail null for ${manga.title}, attempting updateCover")
             chapters.lastOrNull()?.let { chapter ->
                 updateCover(chapter, manga)
             }
+        } else {
+             Log.i("LOCAREAD", "Thumbnail already exists for ${manga.title}: ${manga.thumbnail_url}")
         }
 
         chapters
@@ -414,10 +455,7 @@ actual class LocalSource(
 
     fun getFormat(chapter: SChapter): Format {
         try {
-            val (mangaDirName, chapterName) = chapter.url.split('/', limit = 2)
-            return fileSystem.getBaseDirectory()
-                ?.findFile(mangaDirName)
-                ?.findFile(chapterName)
+            return findFile(chapter.url)
                 ?.let(Format.Companion::valueOf)
                 ?: throw Exception(context.stringResource(MR.strings.chapter_not_found))
         } catch (e: Format.UnknownFormatException) {
@@ -428,6 +466,7 @@ actual class LocalSource(
     }
 
     private fun updateCover(chapter: SChapter, manga: SManga): UniFile? {
+        Log.i("LOCAREAD", "updateCover called for ${manga.title} with chapter ${chapter.name}")
         return try {
             when (val format = getFormat(chapter)) {
                 is Format.Directory -> {
@@ -441,6 +480,7 @@ actual class LocalSource(
                             !it.isDirectory && ImageUtil.isImage(it.name) { it.openInputStream() }
                         }
 
+                    Log.i("LOCAREAD", "Updating cover from directory: ${entry?.name}")
                     entry?.let { coverManager.update(manga, it.openInputStream()) }
                 }
                 is Format.Archive -> {
@@ -451,14 +491,18 @@ actual class LocalSource(
                                 .find { it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! } }
                         }
 
+                        Log.i("LOCAREAD", "Updating cover from archive: ${entry?.name}")
                         entry?.let { coverManager.update(manga, reader.getInputStream(it.name)!!, reader.encrypted) }
                     }
                 }
                 is Format.Epub -> {
-                    EpubFile(format.file.archiveReader(context)).use { epub ->
-                        val entry = epub.getImagesFromPages().firstOrNull()
+                    format.file.archiveReader(context).use { reader ->
+                        EpubFile(reader).use { epub ->
+                            val entry = epub.getImagesFromPages().firstOrNull()
 
-                        entry?.let { coverManager.update(manga, epub.getInputStream(it)!!) }
+                            Log.i("LOCAREAD", "Updating cover from epub: $entry")
+                            entry?.let { coverManager.update(manga, epub.getInputStream(it)!!) }
+                        }
                     }
                 }
             }
@@ -466,6 +510,13 @@ actual class LocalSource(
             logcat(LogPriority.ERROR, e) { "Error updating cover for ${manga.title}" }
             null
         }
+    }
+
+    private fun findFile(path: String): UniFile? {
+        if (path.startsWith("content://") || path.startsWith("file://")) {
+            return UniFile.fromUri(context, android.net.Uri.parse(path))
+        }
+        return fileSystem.findFile(path)
     }
 
     companion object {
@@ -480,8 +531,8 @@ actual class LocalSource(
     }
 }
 
-fun Manga.isLocal(): Boolean = source == LocalSource.ID
+fun Manga.isLocal(): Boolean = source == LocalSource.ID || (source ushr 56) == 0x7CL || source.ushr(32) == 0x80000000L
 
-fun Source.isLocal(): Boolean = id == LocalSource.ID
+fun Source.isLocal(): Boolean = id == LocalSource.ID || (id ushr 56) == 0x7CL || id.ushr(32) == 0x80000000L
 
-fun DomainSource.isLocal(): Boolean = id == LocalSource.ID
+fun DomainSource.isLocal(): Boolean = id == LocalSource.ID || (id ushr 56) == 0x7CL || id.ushr(32) == 0x80000000L

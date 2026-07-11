@@ -58,6 +58,7 @@ import eu.kanade.domain.manga.model.readingMode
 import eu.kanade.presentation.reader.ChapterListDialog
 import eu.kanade.presentation.reader.DisplayRefreshHost
 import eu.kanade.presentation.reader.OrientationSelectDialog
+import eu.kanade.presentation.reader.PageGridSheet
 import eu.kanade.presentation.reader.ReaderContentOverlay
 import eu.kanade.presentation.reader.ReaderPageActionsDialog
 import eu.kanade.presentation.reader.ReaderPageIndicator
@@ -388,6 +389,14 @@ class ReaderActivity : BaseActivity() {
                 )
             }
 
+            is ReaderViewModel.Dialog.PageGrid -> {
+                PageGridSheet(
+                    onDismissRequest = onDismissRequest,
+                    pages = state.currentChapter?.pages.orEmpty(),
+                    onClick = ::moveToPageIndex,
+                )
+            }
+
             is ReaderViewModel.Dialog.ChapterList -> {
                 var chapters by remember {
                     mutableStateOf(viewModel.getChapters())
@@ -603,8 +612,9 @@ class ReaderActivity : BaseActivity() {
             chapterTitle = state.currentChapter?.chapter?.name,
             navigateUp = onBackPressedDispatcher::onBackPressed,
             onClickTopAppBar = ::openMangaScreen,
-            // bookmarked = state.bookmarked,
-            // onToggleBookmarked = viewModel::toggleChapterBookmark,
+            onClickPages = viewModel::openPageGridDialog,
+            bookmarked = state.bookmarked,
+            onToggleBookmarked = viewModel::toggleChapterBookmark,
             onOpenInWebView = ::openChapterInWebView.takeIf { isHttpSource },
             onOpenInBrowser = ::openChapterInBrowser.takeIf { isHttpSource },
             onShare = ::shareChapter.takeIf { isHttpSource },

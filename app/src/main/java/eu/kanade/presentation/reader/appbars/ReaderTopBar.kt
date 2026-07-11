@@ -1,20 +1,28 @@
 package eu.kanade.presentation.reader.appbars
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.components.AppBarActions
+import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
 fun ReaderTopBar(
     mangaTitle: String?,
     chapterTitle: String?,
     navigateUp: () -> Unit,
-    // bookmarked: Boolean,
-    // onToggleBookmarked: () -> Unit,
-    // onOpenInWebView: (() -> Unit)?,
-    // onOpenInBrowser: (() -> Unit)?,
-    // onShare: (() -> Unit)?,
+    onClickPages: () -> Unit,
+    bookmarked: Boolean,
+    onToggleBookmarked: () -> Unit,
+    onOpenInWebView: (() -> Unit)?,
+    onOpenInBrowser: (() -> Unit)?,
+    onShare: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     AppBar(
@@ -23,10 +31,16 @@ fun ReaderTopBar(
         title = mangaTitle,
         subtitle = chapterTitle,
         navigateUp = navigateUp,
-        /* SY ->
         actions = {
             AppBarActions(
                 actions = buildList {
+                    add(
+                        AppBar.Action(
+                            title = stringResource(MR.strings.label_pages),
+                            icon = Icons.Outlined.GridView,
+                            onClick = onClickPages,
+                        ),
+                    )
                     add(
                         AppBar.Action(
                             title = stringResource(
@@ -47,7 +61,7 @@ fun ReaderTopBar(
                     onOpenInWebView?.let {
                         add(
                             AppBar.OverflowAction(
-                                title = stringResource(MR.strings.action_open_in_web_view),
+                                title = stringResource(MR.strings.action_web_view),
                                 onClick = it,
                             ),
                         )
@@ -71,6 +85,5 @@ fun ReaderTopBar(
                 },
             )
         },
-        <- SY */
     )
 }

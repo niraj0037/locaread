@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.source
 
 import android.content.Context
+import androidx.core.net.toUri
+import com.hippo.unifile.UniFile
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.extension.ExtensionManager
@@ -39,13 +41,17 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import tachiyomi.domain.local.service.LocalPreferences
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.repository.StubSourceRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.LocalSource
+import tachiyomi.source.local.io.LocalSourceFileSystem
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
+import android.util.Log
+import tachiyomi.core.common.util.system.logcat
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KClass
 
@@ -59,6 +65,7 @@ class AndroidSourceManager(
     override val isInitialized: StateFlow<Boolean> = _isInitialized.asStateFlow()
 
     private val downloadManager: DownloadManager by injectLazy()
+    private val localPreferences: LocalPreferences by injectLazy()
 
     private val scope = CoroutineScope(Job() + Dispatchers.IO)
 
@@ -75,22 +82,21 @@ class AndroidSourceManager(
 
     init {
         scope.launch {
-            extensionManager.installedExtensionsFlow
-                // SY -->
-                .combine(exhPreferences.enableExhentai.changes()) { extensions, enableExhentai ->
-                    extensions to enableExhentai
-                }
-                // SY <--
-                .collectLatest { (extensions, enableExhentai) ->
+            combine(
+                extensionManager.installedExtensionsFlow,
+                exhPreferences.enableExhentai.changes(),
+                localPreferences.pinnedFolders.changes(),
+            ) { extensions, enableExhentai, pinnedFolders ->
+                Triple(extensions, enableExhentai, pinnedFolders)
+            }
+                .collectLatest { (extensions, enableExhentai, pinnedFolders) ->
                     val mutableMap: ConcurrentHashMap<Long, Source> = ConcurrentHashMap<Long, Source>(
                         mapOf(
                             LocalSource.ID to LocalSource(
                                 context,
+                                LocalSourceFileSystem(Injekt.get()),
                                 Injekt.get(),
-                                Injekt.get(),
-                                // SY -->
-                                sourcePreferences.allowLocalSourceHiddenFolders::get,
-                                // SY <--
+                                allowHiddenFiles = sourcePreferences.allowLocalSourceHiddenFolders::get,
                             ),
                         ),
                     )
@@ -111,6 +117,42 @@ class AndroidSourceManager(
                             registerStubSource(StubSource.from(it))
                         }
                     }
+
+                    // SY -->
+                    // Add local sources from pinned folders
+                    pinnedFolders.forEach { uriString ->
+                        val uri = uriString.toUri()
+                        val file = UniFile.fromUri(context, uri)
+                        if (file != null && file.exists()) {
+                            val id = generateIdForPath(uriString)
+                            val legacyId = (uriString.hashCode().toLong() and 0xFFFFFFFFL) or Long.MIN_VALUE
+                            Log.i("LOCAREAD", "Registering local source for pinned folder: $uriString (id: $id, legacy: $legacyId)")
+
+                            val localSource = LocalSource(
+                                context,
+                                LocalSourceFileSystem(Injekt.get(), file),
+                                Injekt.get(),
+                                name = file.name ?: uriString,
+                                id = id,
+                            )
+                            mutableMap[id] = localSource
+
+                            // Also handle legacy IDs if any manga were imported with them
+                            if (legacyId != id) {
+                                mutableMap[legacyId] = LocalSource(
+                                    context,
+                                    LocalSourceFileSystem(Injekt.get(), file),
+                                    Injekt.get(),
+                                    name = file.name ?: uriString,
+                                    id = legacyId,
+                                )
+                            }
+                        } else {
+                            Log.w("LOCAREAD", "Pinned folder does not exist or not accessible: $uriString")
+                        }
+                    }
+                    // SY <--
+
                     sourcesMapFlow.value = mutableMap
                     _isInitialized.value = true
                 }
@@ -174,6 +216,10 @@ class AndroidSourceManager(
             newSource
         }
         // EXH <--
+    }
+
+    private fun generateIdForPath(path: String): Long {
+        return (path.hashCode().toLong() and 0x00FFFFFFFFFFFFFFL) or 0x7C00000000000000L
     }
 
     override fun get(sourceKey: Long): Source? {

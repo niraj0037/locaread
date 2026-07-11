@@ -48,8 +48,9 @@ fun ReaderAppBars(
     chapterTitle: String?,
     navigateUp: () -> Unit,
     onClickTopAppBar: () -> Unit,
-    // bookmarked: Boolean,
-    // onToggleBookmarked: () -> Unit,
+    onClickPages: () -> Unit,
+    bookmarked: Boolean,
+    onToggleBookmarked: () -> Unit,
     onOpenInWebView: (() -> Unit)?,
     onOpenInBrowser: (() -> Unit)?,
     onShare: (() -> Unit)?,
@@ -113,13 +114,12 @@ fun ReaderAppBars(
                     mangaTitle = mangaTitle,
                     chapterTitle = chapterTitle,
                     navigateUp = navigateUp,
-                    /* SY -->
+                    onClickPages = onClickPages,
                     bookmarked = bookmarked,
                     onToggleBookmarked = onToggleBookmarked,
                     onOpenInWebView = onOpenInWebView,
                     onOpenInBrowser = onOpenInBrowser,
                     onShare = onShare,
-                    SY <-- */
                 )
                 // SY -->
                 ExhUtils(

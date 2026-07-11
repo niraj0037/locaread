@@ -302,7 +302,7 @@ class MainActivity : BaseActivity() {
                 }
             }
 
-            // SY -->
+            /* SY -->
             if (hasDebugOverlay) {
                 val isDebugOverlayEnabled by remember {
                     DebugToggles.ENABLE_DEBUG_OVERLAY.asPref(lifecycleScope)
@@ -311,7 +311,7 @@ class MainActivity : BaseActivity() {
                     DebugModeOverlay()
                 }
             }
-            // SY <--
+            // SY <-- */
 
             var showChangelog by remember { mutableStateOf(didMigration && !BuildConfig.DEBUG && !isBenchmarkBuildType) }
             if (showChangelog) {

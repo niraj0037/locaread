@@ -91,6 +91,7 @@ class ChapterLoader(
      */
     private fun getPageLoader(chapter: ReaderChapter): PageLoader {
         val dbChapter = chapter.chapter
+        logcat { "Getting page loader for chapter: ${dbChapter.name} (url: ${dbChapter.url})" }
         val isDownloaded = downloadManager.isChapterDownloaded(
             dbChapter.name,
             dbChapter.scanlator,
@@ -99,6 +100,7 @@ class ChapterLoader(
             manga.source,
             skipCache = true,
         )
+        logcat { "isDownloaded: $isDownloaded, source type: ${source::class.simpleName}" }
         return when {
             // SY -->
             source is MergedSource -> {
